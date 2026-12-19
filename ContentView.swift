@@ -5,21 +5,24 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var api = CubicAPI()
+    @StateObject private var theme = ThemeManager()
 
     var body: some View {
         TabView {
-            GamesView(api: api)
+            GamesView(api: api, theme: theme)
                 .tabItem { Label("模擬器 ROM", systemImage: "gamecontroller.fill") }
 
             GamepadView(api: api)
                 .tabItem { Label("無線手把", systemImage: "dpad.fill") }
 
-            VideoUploadView(api: api)
+            VideoUploadView(api: api, theme: theme)
                 .tabItem { Label("影片投屏", systemImage: "film.fill") }
 
-            SettingsView(api: api)
+            SettingsView(api: api, theme: theme)
                 .tabItem { Label("連線設定", systemImage: "wifi") }
         }
+        .tint(theme.current.accentColor)
+        .preferredColorScheme(theme.current.isDark ? .dark : nil)
         .task {
             await api.refreshUsage()
         }
@@ -29,6 +32,7 @@ struct ContentView: View {
 // MARK: - 1. 模擬器 ROM、容量監控與存檔管理頁
 struct GamesView: View {
     @ObservedObject var api: CubicAPI
+    @ObservedObject var theme: ThemeManager
     @State private var entries: [FSEntry] = []
     @State private var isLoading = false
     @State private var showImporter = false
@@ -137,6 +141,18 @@ struct GamesView: View {
                 }
             }
             .navigationTitle("模擬器與存檔")
+            .scrollContentBackground(theme.current == .iosDefault ? .visible : .hidden)
+            .background(theme.current.backgroundGradient.ignoresSafeArea())
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        theme.cycleNext()
+                    } label: {
+                        Label(theme.current.rawValue, systemImage: "sparkles")
+                            .font(.caption)
+                    }
+                }
+            }
             .refreshable { await loadAll() }
             .task { await loadAll() }
             .fileImporter(
@@ -279,6 +295,7 @@ struct WebViewContainer: UIViewRepresentable {
 // MARK: - 3. 影片自動裁切縮放 320x240 上傳頁
 struct VideoUploadView: View {
     @ObservedObject var api: CubicAPI
+    @ObservedObject var theme: ThemeManager
     @State private var selectedItem: PhotosPickerItem?
     @State private var cropMode: CropMode = .fill
     @State private var processProgress: Double = 0
@@ -316,7 +333,7 @@ struct VideoUploadView: View {
                         }
                         .padding(.vertical, 8)
                         .padding(.horizontal, 12)
-                        .background(Color.blue.gradient)
+                        .background(theme.current.primaryButtonGradient)
                         .foregroundStyle(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
@@ -384,10 +401,18 @@ struct VideoUploadView: View {
 // MARK: - 4. 連線設定頁
 struct SettingsView: View {
     @ObservedObject var api: CubicAPI
+    @ObservedObject var theme: ThemeManager
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("聖劍傳說 3 UI/UX 主題風格 (學術研究)") {
+                    Picker("介面風格", selection: $theme.current) {
+                        ForEach(ManaTheme.allCases) { t in
+                            Text(t.rawValue).tag(t)
+                        }
+                    }
+                }
                 Section("小電視網路位址") {
                     TextField("Base URL", text: $api.baseURL)
                         .keyboardType(.URL)
