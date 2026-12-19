@@ -1,7 +1,7 @@
 name: Build iOS IPA
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, dev ]
   workflow_dispatch:
 
 jobs:
@@ -12,9 +12,12 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode Project
-        run: xcodegen generate
+        run: |
+          rm -rf build HoloCubicCompanion.xcodeproj
+          xcodegen generate
       - name: Build Unsigned App
         run: |
+          set -o pipefail
           xcodebuild -project HoloCubicCompanion.xcodeproj \
             -scheme HoloCubicCompanion \
             -configuration Release \
@@ -22,14 +25,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            -archivePath build/HoloCubicCompanion.xcarchive archive
+            -archivePath build/HoloCubicCompanion.xcarchive \
+            archive 2>&1 | tee build_ios.log
       - name: Package IPA
+        if: success()
         run: |
           mkdir -p build/Payload
           cp -R build/HoloCubicCompanion.xcarchive/Products/Applications/HoloCubicCompanion.app build/Payload/
           cd build && zip -r HoloCubicCompanion.ipa Payload
       - name: Upload IPA Artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: HoloCubicCompanion-ipa
           path: build/HoloCubicCompanion.ipa
+      - name: Upload Build Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-ios-log
+          path: build_ios.log
