@@ -2,7 +2,11 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="3D小電視" />
+<link rel="manifest" href="./manifest.json" />
 <title>HoloCubic Crystal · iOS App UI/UX 模擬監製台 & WebUI</title>
 <style>
   :root {
@@ -373,6 +377,23 @@
 
       <!-- TAB 4: 連線設定 -->
       <div class="scroll-body hidden" id="tab-settings">
+        <div class="section-title">⚡ 一鍵直連控制台 (繞過 HTTPS 限制)</div>
+        <div class="card">
+          <div id="httpsNotice" style="font-size:12px;color:var(--ios-orange);margin-bottom:10px;display:none;">
+            偵測到目前為 HTTPS 網頁，請點下方按鈕直連小電視或筆電後端以傳輸檔案：
+          </div>
+          <a id="btnDirectCubic" href="http://192.168.18.1/main" class="btn-primary" style="text-decoration:none;margin-bottom:8px;">
+            <div>
+              <div>📺 直連小電視主控台</div>
+              <div style="font-size:11px;opacity:0.85;">開啟 http://192.168.18.1/main</div>
+            </div>
+            <span>›</span>
+          </a>
+          <a id="btnDirectNb" href="http://172.20.10.12:8765/" class="btn-secondary" style="display:block;text-align:center;text-decoration:none;">
+            💻 直連筆電安全代理 WebUI (172.20.10.12:8765)
+          </a>
+        </div>
+
         <div class="section-title">小電視連線位址</div>
         <div class="card">
           <label style="font-size:12px;color:var(--muted);">小電視 URL</label>
@@ -744,7 +765,14 @@ async function handleVideoSelect(file) {
 function saveSettings() {
   baseUrl = document.getElementById("baseUrlInput").value.trim().replace(/\/+$/, "");
   document.getElementById("targetLabel").textContent = baseUrl;
+  const directCubic = document.getElementById("btnDirectCubic");
+  if (directCubic) directCubic.href = baseUrl + "/main";
   refreshAll();
+}
+
+if (location.protocol === "https:") {
+  const n = document.getElementById("httpsNotice");
+  if (n) n.style.display = "block";
 }
 
 refreshAll();
