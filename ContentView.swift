@@ -16,7 +16,7 @@ struct ContentView: View {
                     .tabItem { Label("模擬器 ROM", systemImage: "gamecontroller.fill") }
                     .tag(0)
 
-                GamepadView(api: api)
+                GamepadView(api: api, theme: theme)
                     .tabItem { Label("無線手把", systemImage: "dpad.fill") }
                     .tag(1)
 
@@ -349,23 +349,94 @@ struct GamesView: View {
     }
 }
 
-// MARK: - 2. 無線手把頁 (/hidpad/)
+// MARK: - 2. 無線手把頁 (原生 SwiftUI 聖劍 3 風格 + /hidpad/ 雙模式)
 struct GamepadView: View {
     @ObservedObject var api: CubicAPI
+    @ObservedObject var theme: ThemeManager
+    @State private var useNativePad: Bool = true
     @State private var reloadTrigger = UUID()
+    @State private var lastPressed: String = "待命中"
+    @State private var bridgeWebView: WKWebView?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            ZStack {
+                theme.current.backgroundGradient.ignoresSafeArea()
+
+                // 隱藏或顯示的 /hidpad/ WebView（原生模式時作為事件橋接）
                 if let url = URL(string: "\(api.baseURL)/hidpad/") {
-                    WebViewContainer(url: url, reloadTrigger: reloadTrigger)
-                } else {
-                    Text("無效的手把網址")
+                    WebViewContainer(url: url, reloadTrigger: reloadTrigger) { web in
+                        DispatchQueue.main.async { self.bridgeWebView = web }
+                    }
+                    .opacity(useNativePad ? 0.001 : 1.0)
+                    .allowsHitTesting(!useNativePad)
+                }
+
+                if useNativePad {
+                    VStack(spacing: 18) {
+                        HStack {
+                            Text("✦ \(theme.current.rawValue) ✦")
+                                .font(.caption.bold())
+                                .foregroundStyle(theme.current.accentColor)
+                            Spacer()
+                            Text("按鍵：\(lastPressed)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal)
+
+                        Spacer()
+
+                        HStack(spacing: 24) {
+                            // 左側：聖劍 3 十字方向鍵 (D-Pad)
+                            VStack(spacing: 6) {
+                                padButton("▲", key: "ArrowUp", code: 38)
+                                HStack(spacing: 6) {
+                                    padButton("◀", key: "ArrowLeft", code: 37)
+                                    Circle()
+                                        .fill(theme.current.cardBackground)
+                                        .frame(width: 48, height: 48)
+                                        .overlay(Circle().stroke(theme.current.borderColor.opacity(0.6), lineWidth: 1.5))
+                                    padButton("▶", key: "ArrowRight", code: 39)
+                                }
+                                padButton("▼", key: "ArrowDown", code: 40)
+                            }
+
+                            Spacer()
+
+                            // 右側：A / B / X / Y 菱形動作鍵
+                            VStack(spacing: 8) {
+                                actionButton("X", key: "KeyX", code: 88, color: .cyan)
+                                HStack(spacing: 16) {
+                                    actionButton("Y", key: "KeyY", code: 89, color: .green)
+                                    actionButton("A", key: "KeyA", code: 65, color: .red)
+                                }
+                                actionButton("B", key: "KeyB", code: 66, color: .orange)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+
+                        // 底部 SELECT / START 功能鍵
+                        HStack(spacing: 28) {
+                            pillControlButton("SELECT", key: "ShiftLeft", code: 16)
+                            pillControlButton("START", key: "Enter", code: 13)
+                        }
+                        .padding(.top, 10)
+
+                        Spacer()
+                    }
+                    .padding(.vertical, 12)
                 }
             }
-            .navigationTitle("無線手把 (/hidpad/)")
+            .navigationTitle(useNativePad ? "聖劍3 原生手把" : "原廠手把 (/hidpad/)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(useNativePad ? "切原廠網頁" : "切聖劍3原生") {
+                        useNativePad.toggle()
+                    }
+                    .font(.caption.bold())
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         reloadTrigger = UUID()
@@ -378,11 +449,69 @@ struct GamepadView: View {
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         }
     }
+
+    private func padButton(_ label: String, key: String, code: Int) -> some View {
+        Button {
+            triggerKey(label: label, key: key, code: code)
+        } label: {
+            Text(label)
+                .font(.title3.bold())
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(RoundedRectangle(cornerRadius: 12).fill(theme.current.primaryButtonGradient))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.current.borderColor.opacity(0.9), lineWidth: 1.5))
+                .shadow(color: theme.current.accentColor.opacity(0.35), radius: 5)
+        }
+    }
+
+    private func actionButton(_ label: String, key: String, code: Int, color: Color) -> some View {
+        Button {
+            triggerKey(label: label, key: key, code: code)
+        } label: {
+            Text(label)
+                .font(.headline.bold())
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(Circle().fill(color.gradient))
+                .overlay(Circle().stroke(theme.current.borderColor.opacity(0.9), lineWidth: 2))
+                .shadow(color: color.opacity(0.45), radius: 6)
+        }
+    }
+
+    private func pillControlButton(_ label: String, key: String, code: Int) -> some View {
+        Button {
+            triggerKey(label: label, key: key, code: code)
+        } label: {
+            Text(label)
+                .font(.caption.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(theme.current.cardBackground))
+                .overlay(Capsule().stroke(theme.current.borderColor.opacity(0.85), lineWidth: 1.5))
+        }
+    }
+
+    private func triggerKey(label: String, key: String, code: Int) {
+        let gen = UIImpactFeedbackGenerator(style: .medium)
+        gen.impactOccurred()
+        lastPressed = label
+        let js = """
+        (function(){
+          var evDown = new KeyboardEvent('keydown', {key:'\(key)', keyCode:\(code), which:\(code), bubbles:true});
+          var evUp = new KeyboardEvent('keyup', {key:'\(key)', keyCode:\(code), which:\(code), bubbles:true});
+          document.dispatchEvent(evDown);
+          setTimeout(function(){ document.dispatchEvent(evUp); }, 65);
+        })();
+        """
+        bridgeWebView?.evaluateJavaScript(js, completionHandler: nil)
+    }
 }
 
 struct WebViewContainer: UIViewRepresentable {
     let url: URL
     let reloadTrigger: UUID
+    var onReady: ((WKWebView) -> Void)? = nil
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -390,6 +519,7 @@ struct WebViewContainer: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: config)
         web.scrollView.isScrollEnabled = false
         web.load(URLRequest(url: url))
+        onReady?(web)
         return web
     }
 
