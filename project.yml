@@ -16,6 +16,8 @@ targets:
           - ".gitignore"
           - ".git"
           - "nb_webui"
+          - "index.html"
+          - "manifest.json"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ericlai429.holocubiccompanion

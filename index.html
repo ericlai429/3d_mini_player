@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HoloCubic Crystal · iOS App UI/UX 模擬監製台 & WebUI</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --card: #ffffff;
+    --ios-bg: #f2f2f7;
+    --ios-blue: #007aff;
+    --ios-green: #34c759;
+    --ios-orange: #ff9500;
+    --ios-red: #ff3b30;
+    --text: #1c1c1e;
+    --muted: #8e8e93;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  body {
+    margin: 0; min-height: 100vh; background: radial-gradient(circle at top, #1e293b, #090d16);
+    color: #e2e8f0; display: flex; flex-direction: column; align-items: center; padding: 18px;
+  }
+  .toolbar {
+    width: 100%; max-width: 1020px; background: rgba(30,41,59,0.85); border: 1px solid rgba(148,163,184,0.2);
+    border-radius: 16px; padding: 12px 18px; margin-bottom: 18px;
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  }
+  .toolbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600; }
+  .badge-ok { background: rgba(52,199,89,0.2); color: #4ade80; border: 1px solid rgba(74,222,128,0.4); }
+  .badge-off { background: rgba(255,149,0,0.2); color: #fbbf24; border: 1px solid rgba(251,191,36,0.4); }
+  .btn-top {
+    background: #334155; color: #f8fafc; border: 1px solid #475569; border-radius: 10px;
+    padding: 7px 12px; font-size: 13px; cursor: pointer; font-weight: 500;
+  }
+  .btn-top:hover { background: #475569; }
+  .btn-top.active { background: var(--ios-blue); border-color: var(--ios-blue); }
+
+  /* 擬真 iPhone 機殼 */
+  .stage { display: flex; gap: 24px; align-items: flex-start; justify-content: center; width: 100%; max-width: 1020px; }
+  .iphone-frame {
+    width: 390px; height: 800px; background: #111; border-radius: 52px; padding: 14px;
+    box-shadow: 0 28px 70px rgba(0,0,0,0.65), inset 0 0 0 3px #3a3a3c;
+    display: flex; flex-direction: column; position: relative; transition: all 0.25s ease;
+  }
+  .iphone-frame.wide {
+    width: 100%; max-width: 960px; height: 740px; border-radius: 20px; padding: 10px;
+  }
+  .iphone-screen {
+    flex: 1; background: var(--ios-bg); border-radius: 40px; overflow: hidden;
+    display: flex; flex-direction: column; color: var(--text); position: relative;
+  }
+  .iphone-frame.wide .iphone-screen { border-radius: 14px; }
+
+  .status-bar {
+    height: 44px; padding: 12px 24px 0; display: flex; justify-content: space-between; align-items: center;
+    font-size: 13px; font-weight: 600; background: var(--ios-bg); position: relative; flex-shrink: 0;
+  }
+  .dynamic-island {
+    position: absolute; left: 50%; transform: translateX(-50%); top: 10px;
+    width: 112px; height: 28px; background: #000; border-radius: 18px;
+  }
+  .iphone-frame.wide .dynamic-island, .iphone-frame.wide .home-indicator { display: none; }
+
+  .nav-header {
+    padding: 8px 18px 10px; background: var(--ios-bg); border-bottom: 1px solid #d1d1d6;
+    display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;
+  }
+  .nav-header h1 { margin: 0; font-size: 22px; font-weight: 700; }
+
+  .scroll-body { flex: 1; overflow-y: auto; padding: 14px 16px 24px; }
+  .section-title { font-size: 12px; color: var(--muted); text-transform: uppercase; margin: 14px 6px 6px; font-weight: 600; }
+  .card {
+    background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .progress-track { width: 100%; height: 8px; background: #e5e5ea; border-radius: 999px; overflow: hidden; margin: 8px 0; }
+  .progress-fill { height: 100%; background: var(--ios-blue); border-radius: 999px; transition: width 0.25s; }
+
+  .btn-primary {
+    width: 100%; border: none; border-radius: 12px; padding: 13px 16px; font-size: 15px; font-weight: 600;
+    color: #fff; background: linear-gradient(135deg, #007aff, #0051d5); cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; text-align: left;
+  }
+  .btn-primary:active { opacity: 0.85; transform: scale(0.99); }
+  .btn-secondary {
+    width: 100%; border: none; border-radius: 11px; padding: 11px 14px; font-size: 14px; font-weight: 600;
+    color: var(--ios-blue); background: rgba(0,122,255,0.1); cursor: pointer;
+  }
+
+  .rom-row {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 0;
+    border-bottom: 1px solid #f2f2f7; gap: 8px;
+  }
+  .rom-row:last-child { border-bottom: none; }
+  .pill { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; background: #e5f0ff; color: var(--ios-blue); }
+  .pill.save { background: #fff3e0; color: var(--ios-orange); }
+  .icon-btn {
+    border: none; background: #f2f2f7; border-radius: 8px; padding: 6px 9px; cursor: pointer; font-size: 13px;
+  }
+  .icon-btn.del { color: var(--ios-red); background: #ffeceb; }
+
+  .tab-bar {
+    height: 76px; background: rgba(255,255,255,0.92); backdrop-filter: blur(12px);
+    border-top: 1px solid #d1d1d6; display: grid; grid-template-columns: repeat(4, 1fr);
+    padding-bottom: 14px; flex-shrink: 0;
+  }
+  .tab-item {
+    border: none; background: transparent; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 3px; font-size: 11px; color: var(--muted); cursor: pointer; font-weight: 500;
+  }
+  .tab-item.active { color: var(--ios-blue); font-weight: 600; }
+  .tab-icon { font-size: 20px; }
+
+  .home-indicator {
+    position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%);
+    width: 130px; height: 5px; background: #000; border-radius: 999px; opacity: 0.25;
+  }
+
+  /* 聖劍傳說 3 靈魂：Ring Command 環狀選單 */
+  .ring-fab {
+    position: absolute; right: 16px; bottom: 90px; z-index: 30;
+    width: 52px; height: 52px; border-radius: 50%; border: 2px solid #ffd86b;
+    background: radial-gradient(circle at 30% 30%, #3b82f6, #1e1b4b);
+    color: #fff; font-size: 22px; cursor: pointer;
+    box-shadow: 0 0 18px rgba(255, 216, 107, 0.55), inset 0 0 8px rgba(255,255,255,0.4);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .ring-fab:hover { transform: scale(1.08) rotate(18deg); }
+  .ring-overlay {
+    position: absolute; inset: 0; z-index: 40;
+    background: rgba(6, 10, 28, 0.68); backdrop-filter: blur(5px);
+    display: flex; align-items: center; justify-content: center;
+    animation: fadeIn 0.18s ease-out;
+  }
+  .ring-wheel {
+    position: relative; width: 250px; height: 250px; border-radius: 50%;
+    border: 2px dashed rgba(255, 216, 107, 0.45);
+    box-shadow: 0 0 40px rgba(88, 213, 255, 0.25), inset 0 0 30px rgba(255, 216, 107, 0.12);
+    display: flex; align-items: center; justify-content: center;
+    animation: ringSpinIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .ring-center {
+    width: 76px; height: 76px; border-radius: 50%; border: 2px solid #ffd86b;
+    background: radial-gradient(circle, #2a347a, #0e1333);
+    color: #ffd86b; font-size: 11px; font-weight: 700; text-align: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: 0 0 20px rgba(255,216,107,0.4);
+  }
+  .ring-node {
+    position: absolute; width: 54px; height: 54px; border-radius: 50%;
+    border: 2px solid #7dd3fc; background: linear-gradient(145deg, #1e296b, #0c1238);
+    color: #fff; font-size: 11px; font-weight: 600; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5), 0 0 10px rgba(125,211,252,0.35);
+    transition: transform 0.18s, border-color 0.18s;
+  }
+  .ring-node:hover { transform: scale(1.16); border-color: #ffd86b; }
+  .ring-node span { font-size: 18px; line-height: 1.1; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes ringSpinIn { from { transform: scale(0.55) rotate(-75deg); opacity: 0; } to { transform: scale(1) rotate(0deg); opacity: 1; } }
+
+  /* 聖劍傳說 3：四角雕花金框與 Class Strike 能量條強化 */
+  .theme-mana-sanctuary .card, .theme-mana-beast .card {
+    position: relative;
+  }
+  .theme-mana-sanctuary .card::before, .theme-mana-beast .card::before {
+    content: "✦"; position: absolute; top: 4px; left: 6px; font-size: 10px; opacity: 0.75; color: #ffd86b;
+  }
+  .theme-mana-sanctuary .card::after, .theme-mana-beast .card::after {
+    content: "✦"; position: absolute; bottom: 4px; right: 6px; font-size: 10px; opacity: 0.75; color: #ffd86b;
+  }
+  .theme-ring-command .progress-fill, .theme-mana-sanctuary .progress-fill, .theme-mana-beast .progress-fill {
+    background: linear-gradient(90deg, #38bdf8, #fbbf24, #f43f5e);
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.7);
+  }
+  /* 聖劍傳說 3 · 三種風格主題 (學術研究 UI/UX) */
+  .iphone-screen.theme-mana-sanctuary {
+    --ios-bg: #102418;
+    --card: #1a3525;
+    --text: #f5ebd6;
+    --muted: #a6c4ad;
+    --ios-blue: #e0b84c;
+    --ios-green: #5ce68a;
+    background: linear-gradient(180deg, #132c1d 0%, #0a170f 100%);
+  }
+  .theme-mana-sanctuary .card {
+    border: 2px solid #d4af37;
+    box-shadow: inset 0 0 0 2px #2c553b, 0 4px 12px rgba(0,0,0,0.45);
+    border-radius: 8px;
+  }
+  .theme-mana-sanctuary .status-bar, .theme-mana-sanctuary .nav-header {
+    background: #0d1f14; border-bottom-color: #d4af37;
+  }
+  .theme-mana-sanctuary .tab-bar {
+    background: rgba(13,31,20,0.96); border-top: 2px solid #d4af37;
+  }
+  .theme-mana-sanctuary .btn-primary {
+    background: linear-gradient(180deg, #2d7a47, #194d2b);
+    border: 2px solid #e0b84c;
+  }
+
+  .iphone-screen.theme-ring-command {
+    --ios-bg: #0f153a;
+    --card: rgba(29, 39, 98, 0.78);
+    --text: #eef6ff;
+    --muted: #93b4ff;
+    --ios-blue: #58d5ff;
+    --ios-green: #6effc8;
+    background: radial-gradient(circle at 50% 20%, #242b72 0%, #0b0f2c 100%);
+  }
+  .theme-ring-command .card {
+    border: 1px solid rgba(88, 213, 255, 0.55);
+    box-shadow: 0 0 18px rgba(88, 213, 255, 0.16), inset 0 0 12px rgba(255,255,255,0.06);
+    backdrop-filter: blur(10px);
+    border-radius: 18px;
+  }
+  .theme-ring-command .status-bar, .theme-ring-command .nav-header {
+    background: rgba(13, 18, 52, 0.9); border-bottom-color: rgba(88, 213, 255, 0.35);
+  }
+  .theme-ring-command .tab-bar {
+    background: rgba(13, 18, 52, 0.92); border-top: 1px solid rgba(88, 213, 255, 0.45);
+  }
+  .theme-ring-command .btn-primary {
+    background: linear-gradient(135deg, #2b8cff, #6f3ee8);
+    box-shadow: 0 0 16px rgba(88, 213, 255, 0.45);
+  }
+
+  .iphone-screen.theme-mana-beast {
+    --ios-bg: #140e14;
+    --card: #211722;
+    --text: #fdf2f0;
+    --muted: #d19ca6;
+    --ios-blue: #ff6b4a;
+    --ios-green: #ffd166;
+    background: linear-gradient(180deg, #1b111c 0%, #2a0c12 100%);
+  }
+  .theme-mana-beast .card {
+    border: 1.5px solid #e64833;
+    box-shadow: 0 4px 14px rgba(230, 72, 51, 0.2), inset 0 1px 0 rgba(255, 209, 102, 0.25);
+    border-radius: 10px;
+  }
+  .theme-mana-beast .status-bar, .theme-mana-beast .nav-header {
+    background: #170d14; border-bottom-color: #e64833;
+  }
+  .theme-mana-beast .tab-bar {
+    background: rgba(23, 13, 20, 0.96); border-top: 1.5px solid #e64833;
+  }
+  .theme-mana-beast .btn-primary {
+    background: linear-gradient(90deg, #b8291e, #5a185e);
+    border: 1.5px solid #ffd166;
+  }
+
+  .hidden { display: none !important; }
+  input[type="text"], select {
+    width: 100%; padding: 9px 11px; border: 1px solid #d1d1d6; border-radius: 9px; font-size: 14px;
+  }
+  canvas.preview-box {
+    width: 100%; max-width: 320px; aspect-ratio: 4/3; background: #000; border-radius: 10px;
+    display: block; margin: 10px auto; border: 1px solid #d1d1d6;
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="toolbar-left">
+    <strong>📱 HoloCubic iOS App 模擬監製台</strong>
+    <span id="connBadge" class="badge badge-off">偵測中...</span>
+    <span style="font-size:12px;color:#94a3b8;">目標：<code id="targetLabel">http://192.168.18.1</code></span>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+    <button class="btn-top active" id="btnModePhone" onclick="setLayout('phone')">📱 手機外框預覽</button>
+    <button class="btn-top" id="btnModeWide" onclick="setLayout('wide')">🖥️ 寬螢幕 WebUI</button>
+    <button class="btn-top" id="btnManaTheme" onclick="cycleManaTheme()">✨ 風格：iOS 原生</button>
+    <button class="btn-top" id="btnDemoToggle" onclick="toggleDemo()">🧪 模擬展示資料：關</button>
+    <button class="btn-top" onclick="refreshAll()">🔄 重新整理</button>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="iphone-frame" id="iphoneFrame">
+    <div class="iphone-screen">
+      <div class="status-bar">
+        <span>08:22</span>
+        <div class="dynamic-island"></div>
+        <span>Wi-Fi · 422C</span>
+      </div>
+
+      <div class="nav-header">
+        <h1 id="pageTitle">模擬器與存檔</h1>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="icon-btn" onclick="cycleManaTheme()" title="切換聖劍傳說3風格">✨</button>
+          <button class="icon-btn" onclick="refreshAll()">↻</button>
+        </div>
+      </div>
+
+      <!-- TAB 1: 模擬器 ROM 與容量/存檔 -->
+      <div class="scroll-body" id="tab-games">
+        <div class="section-title">小電視 SD 卡可用空間</div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;">
+            <strong id="availText" style="font-size:17px;color:var(--ios-green);">讀取中...</strong>
+            <span id="totalText" style="font-size:13px;color:var(--muted);">--</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="storageFill" style="width:0%"></div></div>
+          <div id="usedText" style="font-size:12px;color:var(--muted);">--</div>
+        </div>
+
+        <div class="section-title">上傳遊戲 ROM 或還原存檔</div>
+        <div class="card">
+          <input type="file" id="romInput" multiple accept=".nes,.gb,.gbc,.md,.gen,.bin,.gg,.sms,.pce,.col,.gw,.lnx,.sav,.srm,.state" class="hidden" onchange="uploadRoms(this.files)" />
+          <button class="btn-secondary" onclick="document.getElementById('romInput').click()">
+            ⬆️ 選擇 ROM / 存檔上傳至 /sd/roms
+          </button>
+          <div style="margin-top:10px;">
+            <label style="font-size:12px;color:var(--muted);">若為存檔 (.sav/.srm)，目標模擬器平台：</label>
+            <select id="savePlatform" style="margin-top:4px;">
+              <option value="nes">NES (.nes)</option>
+              <option value="gb">Game Boy (.gb)</option>
+              <option value="gbc">Game Boy Color (.gbc)</option>
+              <option value="md">Mega Drive (.md)</option>
+            </select>
+          </div>
+          <div id="romUploadStatus" style="font-size:12px;color:var(--ios-blue);margin-top:8px;"></div>
+        </div>
+
+        <div class="section-title">小電視內的遊戲與存檔 (/sd/roms)</div>
+        <div class="card" id="romList">
+          <div style="color:var(--muted);font-size:13px;">尚無資料</div>
+        </div>
+
+        <div class="section-title">🛡️ 斷線/斷電傳輸保護佇列</div>
+        <div class="card" id="transferQueue">
+          <div style="color:var(--muted);font-size:13px;">無待續傳項目</div>
+        </div>
+      </div>
+
+      <!-- TAB 2: 無線手把 (/hidpad/) -->
+      <div class="scroll-body hidden" id="tab-pad" style="padding:0;display:flex;flex-direction:column;">
+        <iframe id="padFrame" style="flex:1;width:100%;border:none;background:#111;"></iframe>
+      </div>
+
+      <!-- TAB 3: 一鍵手機/影片投影 -->
+      <div class="scroll-body hidden" id="tab-video">
+        <div class="section-title">一鍵投影到小電視</div>
+        <div class="card">
+          <input type="file" id="videoInput" accept="video/*" class="hidden" onchange="handleVideoSelect(this.files[0])" />
+          <button class="btn-primary" onclick="document.getElementById('videoInput').click()">
+            <div>
+              <div>📺 一鍵影片投影 (320×240)</div>
+              <div style="font-size:11px;opacity:0.85;margin-top:2px;">自動裁切縮放並即時推送至 /sd/videos</div>
+            </div>
+            <span>›</span>
+          </button>
+
+          <div style="margin-top:12px;">
+            <label style="font-size:12px;color:var(--muted);">裁切模式：</label>
+            <select id="cropModeSelect" style="margin-top:4px;">
+              <option value="fill">滿版置中裁切 (Fill 320×240)</option>
+              <option value="fit">完整保留畫面 (黑邊補齊)</option>
+            </select>
+          </div>
+
+          <canvas id="videoPreview" width="320" height="240" class="preview-box"></canvas>
+          <div class="progress-track"><div class="progress-fill" id="videoProgress" style="width:0%"></div></div>
+          <div id="videoStatus" style="font-size:12px;color:var(--muted);text-align:center;">選擇影片後會自動預覽裁切並上傳</div>
+        </div>
+      </div>
+
+      <!-- TAB 4: 連線設定 -->
+      <div class="scroll-body hidden" id="tab-settings">
+        <div class="section-title">小電視連線位址</div>
+        <div class="card">
+          <label style="font-size:12px;color:var(--muted);">小電視 URL</label>
+          <input type="text" id="baseUrlInput" value="http://192.168.18.1" style="margin:6px 0 10px;" />
+          <button class="btn-secondary" onclick="saveSettings()">套用並測試連線</button>
+        </div>
+        <div class="section-title">手機連線 WebUI 網址</div>
+        <div class="card" id="lanIpBox" style="font-size:13px;line-height:1.6;">
+          偵測中...
+        </div>
+        <div class="section-title">安全與使用說明</div>
+        <div class="card" style="font-size:13px;line-height:1.5;color:#3a3a3c;">
+          1. 請確認筆電或手機已連上 <b>clocteck-cubic-422C</b> 熱點。<br/>
+          2. 本模擬台透過本機代理與小電視通訊，不修改任何原廠韌體。<br/>
+          3. 遊戲存檔 (.sav/.srm) 可隨時點 ⬇️ 下載備份。
+        </div>
+      </div>
+
+      <div class="tab-bar">
+        <button class="tab-item active" onclick="switchTab('games', '模擬器與存檔', this)">
+          <span class="tab-icon">🎮</span><span>模擬器 ROM</span>
+        </button>
+        <button class="tab-item" onclick="switchTab('pad', '無線手把 (/hidpad/)', this)">
+          <span class="tab-icon">🕹️</span><span>無線手把</span>
+        </button>
+        <button class="tab-item" onclick="switchTab('video', '一鍵投影', this)">
+          <span class="tab-icon">📺</span><span>一鍵投影</span>
+        </button>
+        <button class="tab-item" onclick="switchTab('settings', '連線設定', this)">
+          <span class="tab-icon">⚙️</span><span>設定</span>
+        </button>
+      </div>
+
+      <!-- 聖劍傳說 3：浮動 Ring Command 環狀選單鈕 -->
+      <button class="ring-fab" onclick="toggleRingMenu()" title="召喚聖劍3環狀指令 (Ring Command)">💍</button>
+      <div class="ring-overlay hidden" id="ringOverlay" onclick="if(event.target===this) toggleRingMenu()">
+        <div class="ring-wheel">
+          <button class="ring-center" onclick="toggleRingMenu()">
+            <span style="font-size:18px;">⚔️</span>
+            <span>關閉輪盤</span>
+          </button>
+          <button class="ring-node" style="top:-22px;left:98px;" onclick="ringJump('games','模擬器與存檔',0)"><span>🎮</span>ROM</button>
+          <button class="ring-node" style="top:34px;right:-14px;" onclick="ringJump('video','一鍵投影',2)"><span>📺</span>投影</button>
+          <button class="ring-node" style="bottom:34px;right:-14px;" onclick="ringJump('pad','無線手把 (/hidpad/)',1)"><span>🕹️</span>手把</button>
+          <button class="ring-node" style="bottom:-22px;left:98px;" onclick="cycleManaTheme()"><span>✨</span>換風格</button>
+          <button class="ring-node" style="bottom:34px;left:-14px;" onclick="ringJump('settings','連線設定',3)"><span>⚙️</span>設定</button>
+          <button class="ring-node" style="top:34px;left:-14px;" onclick="refreshAll();toggleRingMenu()"><span>🔄</span>更新</button>
+        </div>
+      </div>
+
+      <div class="home-indicator"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let baseUrl = "http://192.168.18.1";
+let demoMode = false;
+
+const MANA_THEMES = [
+  { cls: "", label: "iOS 原生" },
+  { cls: "theme-mana-sanctuary", label: "🌿 瑪娜聖域 (SFC)" },
+  { cls: "theme-ring-command", label: "💍 星界環形 (琉璃)" },
+  { cls: "theme-mana-beast", label: "⚔️ 光闇神獸 (祭壇)" }
+];
+let manaThemeIdx = 0;
+
+function cycleManaTheme() {
+  const screen = document.querySelector(".iphone-screen");
+  MANA_THEMES.forEach(t => { if (t.cls) screen.classList.remove(t.cls); });
+  manaThemeIdx = (manaThemeIdx + 1) % MANA_THEMES.length;
+  const next = MANA_THEMES[manaThemeIdx];
+  if (next.cls) screen.classList.add(next.cls);
+  document.getElementById("btnManaTheme").textContent = `✨ 風格：${next.label}`;
+}
+
+function toggleRingMenu() {
+  document.getElementById("ringOverlay").classList.toggle("hidden");
+}
+
+function ringJump(tabId, title, tabIdx) {
+  const tabBtn = document.querySelectorAll(".tab-item")[tabIdx];
+  switchTab(tabId, title, tabBtn);
+  toggleRingMenu();
+}
+
+const ROM_PLATFORMS = {
+  col:"col", gb:"gb", gbc:"gbc", gg:"gg", gw:"gw", lnx:"lnx",
+  md:"md", gen:"md", bin:"md", nes:"nes", pce:"pce", sms:"sms"
+};
+const SAVE_EXTS = new Set(["sav", "srm", "state", "sta", "rtc"]);
+
+function apiUrl(path, extraParams = {}) {
+  const qs = new URLSearchParams({ target: baseUrl, ...extraParams });
+  return `/proxy${path}?${qs.toString()}`;
+}
+
+function setLayout(mode) {
+  const frame = document.getElementById("iphoneFrame");
+  frame.classList.toggle("wide", mode === "wide");
+  document.getElementById("btnModePhone").classList.toggle("active", mode === "phone");
+  document.getElementById("btnModeWide").classList.toggle("active", mode === "wide");
+}
+
+function toggleDemo() {
+  demoMode = !demoMode;
+  document.getElementById("btnDemoToggle").textContent = `🧪 模擬展示資料：${demoMode ? "開" : "關"}`;
+  document.getElementById("btnDemoToggle").classList.toggle("active", demoMode);
+  refreshAll();
+}
+
+function switchTab(id, title, el) {
+  ["games","pad","video","settings"].forEach(t => {
+    document.getElementById("tab-" + t).classList.toggle("hidden", t !== id);
+  });
+  document.querySelectorAll(".tab-item").forEach(b => b.classList.remove("active"));
+  el.classList.add("active");
+  document.getElementById("pageTitle").textContent = title;
+  if (id === "pad") {
+    const frame = document.getElementById("padFrame");
+    const want = apiUrl("/hidpad/");
+    if (!frame.src || !frame.src.includes("/hidpad/")) frame.src = want;
+  }
+}
+
+function fmtBytes(b) {
+  if (!Number.isFinite(b)) return "--";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b/1024).toFixed(1) + " KB";
+  if (b < 1073741824) return (b/1048576).toFixed(1) + " MB";
+  return (b/1073741824).toFixed(2) + " GB";
+}
+
+async function refreshAll() {
+  try {
+    const h = await fetch("/api/health").then(r => r.json());
+    const box = document.getElementById("lanIpBox");
+    if (box && h.lan_ips && h.lan_ips.length) {
+      box.innerHTML = h.lan_ips.map(ip => `📱 手機瀏覽器開啟：<b>http://${ip}:${h.port}</b>`).join("<br/>");
+    }
+    const tr = await fetch("/api/transfers").then(r => r.json());
+    const qbox = document.getElementById("transferQueue");
+    const items = (tr.transfers || []).filter(x => x.status !== "completed");
+    if (qbox) {
+      qbox.innerHTML = items.length ? items.map(t => `
+        <div class="rom-row">
+          <div style="min-width:0;flex:1;">
+            <strong style="font-size:13px;">${t.target_path}</strong>
+            <div style="font-size:11px;color:var(--muted);">${t.status} · ${fmtBytes(t.received_bytes)}/${fmtBytes(t.total_size)}</div>
+          </div>
+          ${t.status === "pending_retry" || t.status === "staged_verified" ? `<button class="icon-btn" onclick="retryStaged('${t.id}')">🔄 續傳</button>` : ""}
+        </div>`).join("") : `<div style="color:var(--muted);font-size:13px;">所有安全傳輸皆已完成，無待續傳項目</div>`;
+    }
+  } catch (_) {}
+
+  const badge = document.getElementById("connBadge");
+  if (demoMode) {
+    badge.className = "badge badge-ok";
+    badge.textContent = "模擬展示模式";
+    renderUsage({ total_bytes: 15931539456, used_bytes: 2147483648, available_bytes: 13784055808 });
+    renderRoms([
+      { name: "SuperMarioBros.nes", path: "/sd/roms/nes/SuperMarioBros.nes", size: 40976 },
+      { name: "SuperMarioBros.sav", path: "/sd/roms/nes/SuperMarioBros.sav", size: 8192 },
+      { name: "PokemonYellow.gbc", path: "/sd/roms/gbc/PokemonYellow.gbc", size: 1048576 },
+      { name: "Sonic2.md", path: "/sd/roms/md/Sonic2.md", size: 1048576 }
+    ]);
+    return;
+  }
+
+  try {
+    const res = await fetch(apiUrl("/api/system/fs/usage"));
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    badge.className = "badge badge-ok";
+    badge.textContent = "已連線小電視";
+    renderUsage(data);
+    await loadRoms();
+  } catch (e) {
+    badge.className = "badge badge-off";
+    badge.textContent = "未連上小電視 (可開模擬展示預覽UI)";
+    document.getElementById("availText").textContent = "尚未連線";
+    document.getElementById("totalText").textContent = baseUrl;
+    document.getElementById("usedText").textContent = "請將筆電連上 clocteck-cubic-422C，或開啟上方「模擬展示資料」";
+  }
+}
+
+function renderUsage(u) {
+  const ratio = u.total_bytes > 0 ? Math.min(100, Math.round((u.used_bytes / u.total_bytes) * 100)) : 0;
+  document.getElementById("availText").textContent = "可用：" + fmtBytes(u.available_bytes);
+  document.getElementById("totalText").textContent = "總計：" + fmtBytes(u.total_bytes);
+  document.getElementById("usedText").textContent = `已使用 ${fmtBytes(u.used_bytes)} (${ratio}%)`;
+  document.getElementById("storageFill").style.width = ratio + "%";
+}
+
+async function loadRoms() {
+  const list = [];
+  const rootRes = await fetch(apiUrl("/api/system/fs/list", { path: "/sd/roms" }));
+  const rootData = await rootRes.json();
+  for (const entry of (rootData.entries || [])) {
+    if (entry.is_dir) {
+      const subRes = await fetch(apiUrl("/api/system/fs/list", { path: entry.path }));
+      const subData = await subRes.json();
+      for (const f of (subData.entries || [])) {
+        if (!f.is_dir) list.push(f);
+      }
+    } else {
+      list.push(entry);
+    }
+  }
+  renderRoms(list);
+}
+
+function renderRoms(list) {
+  const box = document.getElementById("romList");
+  if (!list.length) {
+    box.innerHTML = `<div style="color:var(--muted);font-size:13px;">/sd/roms 目前是空的</div>`;
+    return;
+  }
+  box.innerHTML = list.map(item => {
+    const ext = item.name.split(".").pop().toLowerCase();
+    const isSave = SAVE_EXTS.has(ext);
+    return `
+      <div class="rom-row">
+        <div style="min-width:0;flex:1;">
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill ${isSave ? "save" : ""}">${ext.toUpperCase()}</span>
+            <strong style="font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.name}</strong>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px;">${item.path} · ${fmtBytes(item.size)}</div>
+        </div>
+        <div style="display:flex;gap:5px;">
+          <a class="icon-btn" href="${apiUrl("/api/system/fs/file", { path: item.path })}" download="${item.name}" title="下載備份">⬇️</a>
+          <button class="icon-btn del" onclick="deleteRom('${item.path}')" title="刪除">🗑️</button>
+        </div>
+      </div>`;
+  }).join("");
+}
+
+async function sha256Hex(buffer) {
+  const hash = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function safeChunkUpload(file, remotePath, onProgress) {
+  const buf = await file.arrayBuffer();
+  const sha = await sha256Hex(buf);
+  const uid = sha.slice(0, 16) + "_" + buf.byteLength;
+  const CHUNK_SIZE = 256 * 1024; // 256KB 分塊，斷線可從斷點續傳
+
+  let offset = 0;
+  try {
+    const chk = await fetch(`/api/transfers?id=${encodeURIComponent(uid)}`);
+    if (chk.ok) {
+      const info = await chk.json();
+      if (info.received_bytes && info.received_bytes < buf.byteLength) {
+        offset = info.received_bytes;
+      }
+    }
+  } catch (_) {}
+
+  while (offset < buf.byteLength) {
+    const end = Math.min(buf.byteLength, offset + CHUNK_SIZE);
+    const slice = buf.slice(offset, end);
+    const res = await fetch("/api/upload-safe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Upload-Id": uid,
+        "X-Chunk-Offset": String(offset),
+        "X-Total-Size": String(buf.byteLength),
+        "X-Sha256": sha,
+        "X-Target-Path": encodeURIComponent(remotePath),
+        "X-Cubic-Target": baseUrl
+      },
+      body: slice
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    offset = end;
+    if (onProgress) onProgress(Math.round((offset / buf.byteLength) * 100), data);
+    if (offset >= buf.byteLength) return data;
+  }
+}
+
+async function uploadRoms(files) {
+  const status = document.getElementById("romUploadStatus");
+  const savePlat = document.getElementById("savePlatform").value;
+  for (const f of files) {
+    const ext = f.name.split(".").pop().toLowerCase();
+    const plat = ROM_PLATFORMS[ext] || (SAVE_EXTS.has(ext) ? savePlat : null);
+    if (!plat) { status.textContent = "不支援的格式：" + f.name; continue; }
+    const remotePath = `/sd/roms/${plat}/${f.name}`;
+    status.textContent = `🛡️ 安全校驗並分塊上傳 ${f.name}...`;
+    try {
+      if (!demoMode) {
+        const res = await safeChunkUpload(f, remotePath, (pct) => {
+          status.textContent = `🛡️ 傳輸中 (${pct}%)：${f.name}`;
+        });
+        status.textContent = res.status === "completed" ? `✅ ${res.message}` : `⏳ ${res.message}`;
+      } else {
+        status.textContent = `✅ [模擬] 已安全驗證並上傳 ${remotePath}`;
+      }
+    } catch (e) {
+      status.textContent = `❌ ${e.message}`;
+    }
+  }
+  await refreshAll();
+}
+
+async function retryStaged(uid) {
+  const res = await fetch("/api/push-staged", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: uid, cubic_base: baseUrl })
+  });
+  const data = await res.json();
+  alert(data.message || data.error || "完成");
+  await refreshAll();
+}
+
+async function deleteRom(path) {
+  if (!confirm("確定刪除 " + path + "？")) return;
+  if (!demoMode) {
+    await fetch(apiUrl("/api/system/fs/remove", { path }), { method: "POST" });
+  }
+  await refreshAll();
+}
+
+async function handleVideoSelect(file) {
+  if (!file) return;
+  const status = document.getElementById("videoStatus");
+  const prog = document.getElementById("videoProgress");
+  const canvas = document.getElementById("videoPreview");
+  const ctx = canvas.getContext("2d");
+  const mode = document.getElementById("cropModeSelect").value;
+
+  status.textContent = "正在載入影片並裁切為 320×240...";
+  const vid = document.createElement("video");
+  vid.src = URL.createObjectURL(file);
+  vid.muted = true;
+  await new Promise(r => vid.onloadedmetadata = r);
+  vid.currentTime = 0.1;
+  await new Promise(r => vid.onseeked = r);
+
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, 320, 240);
+  const scale = mode === "fill" ? Math.max(320/vid.videoWidth, 240/vid.videoHeight) : Math.min(320/vid.videoWidth, 240/vid.videoHeight);
+  const w = vid.videoWidth * scale, h = vid.videoHeight * scale;
+  ctx.drawImage(vid, (320 - w)/2, (240 - h)/2, w, h);
+
+  status.textContent = `🛡️ SHA-256 校驗與分塊安全推送 ${file.name}...`;
+  try {
+    if (!demoMode) {
+      const res = await safeChunkUpload(file, `/sd/videos/${file.name}`, (pct) => {
+        prog.style.width = pct + "%";
+        status.textContent = `🛡️ 安全傳輸中 ${pct}%...`;
+      });
+      prog.style.width = "100%";
+      status.textContent = res.status === "completed" ? `✅ ${res.message}` : `⏳ ${res.message}`;
+    } else {
+      prog.style.width = "100%";
+      status.textContent = `✅ [模擬] 已安全驗證並投影：/sd/videos/${file.name}`;
+    }
+  } catch (e) {
+    status.textContent = `❌ ${e.message}`;
+  }
+}
+
+function saveSettings() {
+  baseUrl = document.getElementById("baseUrlInput").value.trim().replace(/\/+$/, "");
+  document.getElementById("targetLabel").textContent = baseUrl;
+  refreshAll();
+}
+
+refreshAll();
+</script>
+</body>
+</html>

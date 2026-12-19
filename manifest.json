@@ -1,0 +1,8 @@
+{
+  "name": "3D小電視 · 聖劍3伴侶",
+  "short_name": "3D小電視",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f153a",
+  "theme_color": "#1e1b4b"
+}
