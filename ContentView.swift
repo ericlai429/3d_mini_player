@@ -598,7 +598,7 @@ struct VideoUploadView: View {
                 }
             }
             .navigationTitle("影片裁切上傳")
-            .onChange(of: selectedItem) { _, newItem in
+            .onChange(of: selectedItem) { newItem in
                 guard let newItem else { return }
                 Task { await processAndUpload(newItem) }
             }
