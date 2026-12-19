@@ -1,18 +1,52 @@
-stages:
-  - build
+workflow:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev"
 
-build_ios_ipa:
-  stage: build
+stages:
+  - build-ios
+
+build-ios:
+  stage: build-ios
+  interruptible: true
   tags:
-    - saas-macos-medium-m1
+    - home-server
+  before_script:
+    - export LANG=en_US.UTF-8
+    - export LC_ALL=en_US.UTF-8
+    - export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
   script:
-    - brew install xcodegen
+    - echo "=== [CI/CD] 1. Environment Check ==="
+    - xcodebuild -version
+    - command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+    - echo "=== [CI/CD] 2. Generate Xcode Project ==="
+    - rm -rf build HoloCubicCompanion.xcodeproj
     - xcodegen generate
-    - xcodebuild -project HoloCubicCompanion.xcodeproj -scheme HoloCubicCompanion -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO -archivePath build/HoloCubicCompanion.xcarchive archive
+    - echo "=== [CI/CD] 3. Build Unsigned iOS Archive ==="
+    - |
+      if ! xcodebuild -project HoloCubicCompanion.xcodeproj \
+        -scheme HoloCubicCompanion \
+        -configuration Release \
+        -sdk iphoneos \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGNING_REQUIRED=NO \
+        -archivePath build/HoloCubicCompanion.xcarchive \
+        archive 2>&1 | tee build_ios.log; then
+        echo "=== [CI/CD ERROR] xcodebuild failed! Key error lines: ==="
+        grep -E "error:|fatal error:" build_ios.log | tail -n 30 || true
+        exit 1
+      fi
+    - echo "=== [CI/CD] 4. Package Unsigned IPA ==="
     - mkdir -p build/Payload
     - cp -R build/HoloCubicCompanion.xcarchive/Products/Applications/HoloCubicCompanion.app build/Payload/
     - cd build && zip -r HoloCubicCompanion.ipa Payload
+    - ls -lh HoloCubicCompanion.ipa
   artifacts:
+    name: "holocubic-ios-${CI_COMMIT_SHORT_SHA}"
     paths:
       - build/HoloCubicCompanion.ipa
-    expire_in: 30 days
+      - build_ios.log
+    when: always
+    expire_in: 2 weeks
+  rules:
+    - if: $CI_COMMIT_BRANCH == "dev"
