@@ -1,0 +1,422 @@
+import SwiftUI
+import PhotosUI
+import WebKit
+import UniformTypeIdentifiers
+
+struct ContentView: View {
+    @StateObject private var api = CubicAPI()
+
+    var body: some View {
+        TabView {
+            GamesView(api: api)
+                .tabItem { Label("模擬器 ROM", systemImage: "gamecontroller.fill") }
+
+            GamepadView(api: api)
+                .tabItem { Label("無線手把", systemImage: "dpad.fill") }
+
+            VideoUploadView(api: api)
+                .tabItem { Label("影片投屏", systemImage: "film.fill") }
+
+            SettingsView(api: api)
+                .tabItem { Label("連線設定", systemImage: "wifi") }
+        }
+        .task {
+            await api.refreshUsage()
+        }
+    }
+}
+
+// MARK: - 1. 模擬器 ROM、容量監控與存檔管理頁
+struct GamesView: View {
+    @ObservedObject var api: CubicAPI
+    @State private var entries: [FSEntry] = []
+    @State private var isLoading = false
+    @State private var showImporter = false
+    @State private var importTargetPlatform: String = "nes"
+    @State private var alertMessage: String?
+    @State private var downloadedFileURL: URL?
+    @State private var showShareSheet = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                // 1. 小電視 SD 卡可用容量區塊
+                Section("小電視儲存空間") {
+                    if let u = api.usage {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("可用：\(ByteCountFormatter.string(fromByteCount: u.available_bytes, countStyle: .file))")
+                                    .font(.headline)
+                                    .foregroundStyle(u.usedRatio > 0.9 ? .red : .green)
+                                Spacer()
+                                Text("總計：\(ByteCountFormatter.string(fromByteCount: u.total_bytes, countStyle: .file))")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: u.usedRatio)
+                                .tint(u.usedRatio > 0.9 ? .red : .blue)
+                            Text("已使用 \(ByteCountFormatter.string(fromByteCount: u.used_bytes, countStyle: .file)) (\(Int(u.usedRatio * 100))%)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        HStack {
+                            Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+                            Text("尚未連上小電視 (\(api.baseURL))")
+                            Spacer()
+                            Button("重試") { Task { await loadAll() } }
+                        }
+                    }
+                }
+
+                // 2. 上傳遊戲 ROM 或 存檔
+                Section("上傳遊戲 ROM / 還原存檔") {
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("從「檔案」選擇 ROM 或存檔 (.nes / .gb / .gbc / .md / .sav)", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(api.isUploading)
+
+                    if api.isUploading {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(api.uploadStatusText).font(.caption)
+                            ProgressView(value: api.uploadProgress)
+                        }
+                    }
+
+                    Picker("若為存檔(.sav/.srm)，目標平台", selection: $importTargetPlatform) {
+                        Text("NES (.nes)").tag("nes")
+                        Text("Game Boy (.gb)").tag("gb")
+                        Text("GB Color (.gbc)").tag("gbc")
+                        Text("Mega Drive (.md)").tag("md")
+                    }
+                    .font(.caption)
+                }
+
+                // 3. /sd/roms 遊戲與存檔清單
+                Section("小電視內的遊戲與存檔 (/sd/roms)") {
+                    if isLoading {
+                        ProgressView("讀取中...")
+                    } else if entries.isEmpty {
+                        Text("目前沒有讀取到 ROM 或存檔，請下拉更新").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(entries) { item in
+                            HStack {
+                                let ext = (item.name as NSString).pathExtension.lowercased()
+                                let isSave = CubicAPI.saveExtensions.contains(ext)
+                                Image(systemName: isSave ? "sdcard.fill" : "cpu")
+                                    .foregroundStyle(isSave ? .orange : .blue)
+                                VStack(alignment: .leading) {
+                                    Text(item.name).font(.body)
+                                    Text(item.path).font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if let sz = item.size {
+                                    Text(ByteCountFormatter.string(fromByteCount: sz, countStyle: .file))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Button {
+                                    Task { await downloadItem(item) }
+                                } label: {
+                                    Image(systemName: "arrow.down.circle")
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    Task { await deleteItem(item) }
+                                } label: {
+                                    Label("刪除", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("模擬器與存檔")
+            .refreshable { await loadAll() }
+            .task { await loadAll() }
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: [.data, .item],
+                allowsMultipleSelection: true
+            ) { result in
+                handleImport(result)
+            }
+            .sheet(isPresented: $showShareSheet) {
+                if let url = downloadedFileURL {
+                    ShareSheet(items: [url])
+                }
+            }
+            .alert("提示", isPresented: Binding(get: { alertMessage != nil }, set: { if !$0 { alertMessage = nil } })) {
+                Button("確定", role: .cancel) {}
+            } message: {
+                Text(alertMessage ?? "")
+            }
+        }
+    }
+
+    private func loadAll() async {
+        isLoading = true
+        await api.refreshUsage()
+        var collected: [FSEntry] = []
+        if let roots = try? await api.listDirectory("/sd/roms") {
+            for dir in roots where dir.is_dir {
+                if let sub = try? await api.listDirectory(dir.path) {
+                    collected.append(contentsOf: sub.filter { !$0.is_dir })
+                }
+            }
+            collected.append(contentsOf: roots.filter { !$0.is_dir })
+        }
+        entries = collected.sorted { $0.path < $1.path }
+        isLoading = false
+    }
+
+    private func handleImport(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        Task {
+            for url in urls {
+                let accessed = url.startAccessingSecurityScopedResource()
+                defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+
+                let name = url.lastPathComponent
+                let ext = url.pathExtension.lowercased()
+                let platform: String
+                if let mapped = CubicAPI.romPlatforms[ext] {
+                    platform = mapped
+                } else if CubicAPI.saveExtensions.contains(ext) {
+                    platform = importTargetPlatform
+                } else {
+                    alertMessage = "不支援的檔案格式：\(name)"
+                    continue
+                }
+
+                let remotePath = "/sd/roms/\(platform)/\(name)"
+                do {
+                    try await api.uploadFile(localURL: url, remotePath: remotePath)
+                } catch {
+                    alertMessage = "上傳失敗：\(error.localizedDescription)"
+                }
+            }
+            await loadAll()
+        }
+    }
+
+    private func downloadItem(_ item: FSEntry) async {
+        do {
+            let local = try await api.downloadFile(remotePath: item.path)
+            downloadedFileURL = local
+            showShareSheet = true
+        } catch {
+            alertMessage = "下載失敗：\(error.localizedDescription)"
+        }
+    }
+
+    private func deleteItem(_ item: FSEntry) async {
+        do {
+            try await api.removeFile(remotePath: item.path)
+            await loadAll()
+        } catch {
+            alertMessage = "刪除失敗：\(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - 2. 無線手把頁 (/hidpad/)
+struct GamepadView: View {
+    @ObservedObject var api: CubicAPI
+    @State private var reloadTrigger = UUID()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let url = URL(string: "\(api.baseURL)/hidpad/") {
+                    WebViewContainer(url: url, reloadTrigger: reloadTrigger)
+                } else {
+                    Text("無效的手把網址")
+                }
+            }
+            .navigationTitle("無線手把 (/hidpad/)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        reloadTrigger = UUID()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        }
+    }
+}
+
+struct WebViewContainer: UIViewRepresentable {
+    let url: URL
+    let reloadTrigger: UUID
+
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        let web = WKWebView(frame: .zero, configuration: config)
+        web.scrollView.isScrollEnabled = false
+        web.load(URLRequest(url: url))
+        return web
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        if uiView.url != url {
+            uiView.load(URLRequest(url: url))
+        }
+    }
+}
+
+// MARK: - 3. 影片自動裁切縮放 320x240 上傳頁
+struct VideoUploadView: View {
+    @ObservedObject var api: CubicAPI
+    @State private var selectedItem: PhotosPickerItem?
+    @State private var cropMode: CropMode = .fill
+    @State private var processProgress: Double = 0
+    @State private var isProcessing = false
+    @State private var statusMessage = "請從相簿選擇任意影片"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("轉檔規格 (自動最佳化)") {
+                    Picker("畫面比例處理", selection: $cropMode) {
+                        ForEach(CropMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    Text("目標解析度：320 × 240 · 24 FPS · MP4")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("一鍵投影到小電視") {
+                    PhotosPicker(selection: $selectedItem, matching: .videos) {
+                        HStack {
+                            Image(systemName: "play.tv.fill")
+                                .font(.title2)
+                            VStack(alignment: .leading) {
+                                Text("一鍵手機影片投影")
+                                    .font(.headline)
+                                Text("自動裁切 320×240 並立即推送至小電視")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.85))
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .background(Color.blue.gradient)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isProcessing || api.isUploading)
+
+                    if isProcessing {
+                        VStack(alignment: .leading) {
+                            Text("正在裁切縮放為 320×240... \(Int(processProgress * 100))%")
+                            ProgressView(value: processProgress)
+                        }
+                    }
+
+                    if api.isUploading {
+                        VStack(alignment: .leading) {
+                            Text("\(api.uploadStatusText) \(Int(api.uploadProgress * 100))%")
+                            ProgressView(value: api.uploadProgress)
+                        }
+                    }
+
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("影片裁切上傳")
+            .onChange(of: selectedItem) { _, newItem in
+                guard let newItem else { return }
+                Task { await processAndUpload(newItem) }
+            }
+        }
+    }
+
+    private func processAndUpload(_ item: PhotosPickerItem) async {
+        isProcessing = true
+        processProgress = 0
+        statusMessage = "正在讀取相簿影片..."
+        defer { isProcessing = false }
+
+        do {
+            guard let movieData = try await item.loadTransferable(type: Data.self) else {
+                statusMessage = "無法讀取影片資料"
+                return
+            }
+            let srcURL = FileManager.default.temporaryDirectory.appendingPathComponent("src_\(UUID().uuidString).mov")
+            try movieData.write(to: srcURL)
+            defer { try? FileManager.default.removeItem(at: srcURL) }
+
+            statusMessage = "正在自動裁切縮放為 320×240..."
+            let outURL = try await VideoProcessor.export320x240(sourceURL: srcURL, cropMode: cropMode) { p in
+                Task { @MainActor in self.processProgress = p }
+            }
+            defer { try? FileManager.default.removeItem(at: outURL) }
+
+            isProcessing = false
+            statusMessage = "轉檔完成，正在上傳至小電視..."
+            try await api.uploadFile(localURL: outURL, remotePath: "/sd/videos/\(outURL.lastPathComponent)", contentType: "video/mp4")
+            statusMessage = "✅ 上傳成功！已存入 /sd/videos/\(outURL.lastPathComponent)"
+        } catch {
+            statusMessage = "❌ 失敗：\(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - 4. 連線設定頁
+struct SettingsView: View {
+    @ObservedObject var api: CubicAPI
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("小電視網路位址") {
+                    TextField("Base URL", text: $api.baseURL)
+                        .keyboardType(.URL)
+                        .autocapitalization(.none)
+                    Button("測試連線與更新容量") {
+                        Task { await api.refreshUsage() }
+                    }
+                    HStack {
+                        Text("連線狀態")
+                        Spacer()
+                        Text(api.isConnected ? "已連線" : "未連線")
+                            .foregroundStyle(api.isConnected ? .green : .red)
+                    }
+                }
+                Section("使用提醒") {
+                    Text("1. 請先將 iPhone Wi-Fi 連上 clocteck-cubic-422C。\n2. 預設網址為 http://192.168.18.1。\n3. 遊戲存檔 (.sav/.srm) 可於「模擬器 ROM」分頁左滑刪除或點下載圖示備份到 iPhone。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("連線設定")
+        }
+    }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}

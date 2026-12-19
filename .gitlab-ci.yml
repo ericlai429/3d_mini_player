@@ -1,0 +1,18 @@
+stages:
+  - build
+
+build_ios_ipa:
+  stage: build
+  tags:
+    - saas-macos-medium-m1
+  script:
+    - brew install xcodegen
+    - xcodegen generate
+    - xcodebuild -project HoloCubicCompanion.xcodeproj -scheme HoloCubicCompanion -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO -archivePath build/HoloCubicCompanion.xcarchive archive
+    - mkdir -p build/Payload
+    - cp -R build/HoloCubicCompanion.xcarchive/Products/Applications/HoloCubicCompanion.app build/Payload/
+    - cd build && zip -r HoloCubicCompanion.ipa Payload
+  artifacts:
+    paths:
+      - build/HoloCubicCompanion.ipa
+    expire_in: 30 days

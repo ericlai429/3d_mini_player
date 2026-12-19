@@ -1,0 +1,35 @@
+name: Build iOS IPA
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode Project
+        run: xcodegen generate
+      - name: Build Unsigned App
+        run: |
+          xcodebuild -project HoloCubicCompanion.xcodeproj \
+            -scheme HoloCubicCompanion \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            -archivePath build/HoloCubicCompanion.xcarchive archive
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/HoloCubicCompanion.xcarchive/Products/Applications/HoloCubicCompanion.app build/Payload/
+          cd build && zip -r HoloCubicCompanion.ipa Payload
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HoloCubicCompanion-ipa
+          path: build/HoloCubicCompanion.ipa
