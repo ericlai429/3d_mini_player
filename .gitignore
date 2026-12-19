@@ -1,0 +1,6 @@
+build/
+*.xcodeproj/
+nb_webui/staging/
+nb_webui/__pycache__/
+*.pyc
+.DS_Store

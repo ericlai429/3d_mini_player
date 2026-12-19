@@ -13,6 +13,8 @@ targets:
           - "project.yml"
           - ".gitlab-ci.yml"
           - ".github"
+          - ".gitignore"
+          - "nb_webui"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ericlai429.holocubiccompanion

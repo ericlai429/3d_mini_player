@@ -6,26 +6,134 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @StateObject private var api = CubicAPI()
     @StateObject private var theme = ThemeManager()
+    @State private var selectedTab: Int = 0
+    @State private var showRingMenu: Bool = false
 
     var body: some View {
-        TabView {
-            GamesView(api: api, theme: theme)
-                .tabItem { Label("模擬器 ROM", systemImage: "gamecontroller.fill") }
+        ZStack(alignment: .bottomTrailing) {
+            TabView(selection: $selectedTab) {
+                GamesView(api: api, theme: theme)
+                    .tabItem { Label("模擬器 ROM", systemImage: "gamecontroller.fill") }
+                    .tag(0)
 
-            GamepadView(api: api)
-                .tabItem { Label("無線手把", systemImage: "dpad.fill") }
+                GamepadView(api: api)
+                    .tabItem { Label("無線手把", systemImage: "dpad.fill") }
+                    .tag(1)
 
-            VideoUploadView(api: api, theme: theme)
-                .tabItem { Label("影片投屏", systemImage: "film.fill") }
+                VideoUploadView(api: api, theme: theme)
+                    .tabItem { Label("影片投屏", systemImage: "film.fill") }
+                    .tag(2)
 
-            SettingsView(api: api, theme: theme)
-                .tabItem { Label("連線設定", systemImage: "wifi") }
+                SettingsView(api: api, theme: theme)
+                    .tabItem { Label("連線設定", systemImage: "wifi") }
+                    .tag(3)
+            }
+            .tint(theme.current.accentColor)
+            .preferredColorScheme(theme.current.isDark ? .dark : nil)
+
+            // 聖劍傳說 3：浮動 Ring Command 環狀選單鈕
+            Button {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
+                    showRingMenu.toggle()
+                }
+            } label: {
+                Text("💍")
+                    .font(.title2)
+                    .frame(width: 52, height: 52)
+                    .background(
+                        Circle().fill(
+                            RadialGradient(colors: [.blue, Color(red: 0.12, green: 0.11, blue: 0.29)], center: .topLeading, startRadius: 4, endRadius: 36)
+                        )
+                    )
+                    .overlay(Circle().stroke(Color(red: 1.0, green: 0.85, blue: 0.42), lineWidth: 2))
+                    .shadow(color: Color(red: 1.0, green: 0.85, blue: 0.42).opacity(0.5), radius: 10)
+            }
+            .padding(.trailing, 18)
+            .padding(.bottom, 64)
+
+            if showRingMenu {
+                RingCommandOverlay(
+                    isPresented: $showRingMenu,
+                    onSelectTab: { tab in
+                        selectedTab = tab
+                        showRingMenu = false
+                    },
+                    onCycleTheme: {
+                        theme.cycleNext()
+                    },
+                    onRefresh: {
+                        Task { await api.refreshUsage() }
+                        showRingMenu = false
+                    }
+                )
+            }
         }
-        .tint(theme.current.accentColor)
-        .preferredColorScheme(theme.current.isDark ? .dark : nil)
         .task {
             await api.refreshUsage()
         }
+    }
+}
+
+struct RingCommandOverlay: View {
+    @Binding var isPresented: Bool
+    let onSelectTab: (Int) -> Void
+    let onCycleTheme: () -> Void
+    let onRefresh: () -> Void
+
+    private let radius: CGFloat = 98
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.62)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    withAnimation { isPresented = false }
+                }
+
+            ZStack {
+                Circle()
+                    .stroke(style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                    .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.42).opacity(0.5))
+                    .frame(width: radius * 2, height: radius * 2)
+
+                Button {
+                    withAnimation { isPresented = false }
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("⚔️").font(.title3)
+                        Text("關閉輪盤").font(.caption2.bold())
+                    }
+                    .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.42))
+                    .frame(width: 72, height: 72)
+                    .background(Circle().fill(Color(red: 0.08, green: 0.11, blue: 0.28)))
+                    .overlay(Circle().stroke(Color(red: 1.0, green: 0.85, blue: 0.42), lineWidth: 2))
+                }
+
+                ringNode(icon: "🎮", title: "ROM", angleDeg: -90) { onSelectTab(0) }
+                ringNode(icon: "📺", title: "投影", angleDeg: -30) { onSelectTab(2) }
+                ringNode(icon: "🕹️", title: "手把", angleDeg: 30) { onSelectTab(1) }
+                ringNode(icon: "✨", title: "風格", angleDeg: 90) { onCycleTheme() }
+                ringNode(icon: "⚙️", title: "設定", angleDeg: 150) { onSelectTab(3) }
+                ringNode(icon: "🔄", title: "更新", angleDeg: 210) { onRefresh() }
+            }
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+        }
+    }
+
+    private func ringNode(icon: String, title: String, angleDeg: Double, action: @escaping () -> Void) -> some View {
+        let rad = angleDeg * .pi / 180.0
+        return Button(action: action) {
+            VStack(spacing: 1) {
+                Text(icon).font(.headline)
+                Text(title).font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .frame(width: 54, height: 54)
+            .background(Circle().fill(Color(red: 0.12, green: 0.16, blue: 0.42)))
+            .overlay(Circle().stroke(Color.cyan.opacity(0.85), lineWidth: 2))
+            .shadow(color: .cyan.opacity(0.35), radius: 6)
+        }
+        .offset(x: cos(rad) * radius, y: sin(rad) * radius)
     }
 }
 
