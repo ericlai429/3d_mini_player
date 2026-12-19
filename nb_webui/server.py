@@ -135,7 +135,9 @@ class CubicSimulatorHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 self._send_json(200, {"transfers": list(transfers.values())})
             return
-        if self.path.startswith("/proxy/"):
+        if self.path.startswith("/proxy/") or self.path.startswith("/hidpad"):
+            if self.path.startswith("/hidpad"):
+                self.path = "/proxy" + self.path
             self._proxy("GET")
             return
         if self.path == "/" or self.path == "/index.html":

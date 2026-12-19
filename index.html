@@ -344,8 +344,20 @@
       </div>
 
       <!-- TAB 2: 無線手把 (/hidpad/) -->
-      <div class="scroll-body hidden" id="tab-pad" style="padding:0;display:flex;flex-direction:column;">
-        <iframe id="padFrame" style="flex:1;width:100%;border:none;background:#111;"></iframe>
+      <div class="scroll-body hidden" id="tab-pad" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card" style="text-align:center;">
+          <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">
+            當小電視已進入遊戲模擬器後，可點擊下方按鈕直接開啟小電視手把：
+          </div>
+          <a id="btnDirectPad" href="http://192.168.18.1/hidpad/" target="_blank" class="btn-primary" style="text-decoration:none;margin-bottom:8px;">
+            <div>
+              <div>🕹️ 開啟小電視無線手把</div>
+              <div style="font-size:11px;opacity:0.85;">直連 http://192.168.18.1/hidpad/ (免代理、不404)</div>
+            </div>
+            <span>›</span>
+          </a>
+        </div>
+        <iframe id="padFrame" style="flex:1;min-height:360px;width:100%;border:1px solid #d1d1d6;border-radius:14px;background:#111;"></iframe>
       </div>
 
       <!-- TAB 3: 一鍵手機/影片投影 -->
@@ -514,8 +526,15 @@ function switchTab(id, title, el) {
   document.getElementById("pageTitle").textContent = title;
   if (id === "pad") {
     const frame = document.getElementById("padFrame");
-    const want = apiUrl("/hidpad/");
-    if (!frame.src || !frame.src.includes("/hidpad/")) frame.src = want;
+    const directPad = document.getElementById("btnDirectPad");
+    if (directPad) directPad.href = baseUrl + "/hidpad/";
+    if (location.protocol === "https:" || location.hostname.endsWith("github.io")) {
+      frame.style.display = "none";
+    } else {
+      frame.style.display = "block";
+      const want = apiUrl("/hidpad/");
+      if (!frame.src || !frame.src.includes("/hidpad/")) frame.src = want;
+    }
   }
 }
 
